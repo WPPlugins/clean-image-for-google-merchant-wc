@@ -2,314 +2,175 @@
 /**
  * Plugin Name: Clean Image for Google Merchant (WC)
  * Plugin URI: https://www.e-service-online.com/
- * Description: Adds a dedicated clean image field to WooCommerce products, designed for Google Merchant Center feeds and other product data feeds.
- * Version: 1.2.1
+ * Description: Adds a dedicated clean image field to WooCommerce products, designed for Google Merchant Center feeds with an automatic featured image fallback.
  * Author: Davide Puzzo
  * Author URI: https://www.e-service-online.com
+ * Version: 1.2.2
  * Text Domain: clean-image-for-google-merchant-wc
  * Domain Path: /languages
- * License: GPLv2 or later
- * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- *
  * Requires at least: 5.0
+ * Tested up to: 6.9
  * Requires PHP: 7.2
  * Requires Plugins: woocommerce
- * WC requires at least: 5.0
- * WC tested up to: 9.0
+ * License: GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-    exit;
-}
+if ( ! defined( 'ABSPATH' ) ) exit;
 
-/**
- * Check if WooCommerce is active.
- *
- * @return bool
- */
-function cigmwc_is_wc_active() {
-    return class_exists( 'WooCommerce' ) || defined( 'WC_VERSION' );
-}
+class WC_GM_Image_Field_112_Fallback {
+    const META_ID  = '_gm_image_id';
+    const META_URL = '_gm_image_url';
+    const NONCE    = 'gm_image_nonce';
 
-/**
- * Admin notice if WooCommerce is not active.
- */
-function cigmwc_admin_notice_woocommerce_required() {
-    if ( cigmwc_is_wc_active() ) {
-        return;
+    public function __construct() {
+        // UI admin
+        if ( is_admin() ) {
+            add_action('add_meta_boxes', [ $this, 'add_metabox' ]);
+            add_action('admin_enqueue_scripts', [ $this, 'enqueue' ]);
+            // Salvataggi
+            add_action('woocommerce_process_product_meta', [ $this, 'save_wc' ], 10, 1);
+            add_action('save_post_product', [ $this, 'save_wp' ], 10, 2);
+        }
+        // REST
+        add_action('init', [ $this, 'register_meta_for_rest' ]);
     }
 
-    if ( ! current_user_can( 'activate_plugins' ) ) {
-        return;
+    public function register_meta_for_rest() {
+        register_post_meta( 'product', self::META_URL, array(
+            'type'              => 'string',
+            'single'            => true,
+            'show_in_rest'      => true,
+            'sanitize_callback' => 'esc_url_raw',
+            'auth_callback'     => function() { return current_user_can('edit_posts'); },
+        ) );
+        register_post_meta( 'product', self::META_ID, array(
+            'type'              => 'integer',
+            'single'            => true,
+            'show_in_rest'      => true,
+            'auth_callback'     => function() { return current_user_can('edit_posts'); },
+        ) );
     }
 
-    echo '<div class="notice notice-error"><p>';
-    echo esc_html__(
-        'Clean Image for Google Merchant (WC) requires WooCommerce to be installed and active.',
-        'clean-image-for-google-merchant-wc'
-    );
-    echo '</p></div>';
-}
-add_action( 'admin_notices', 'cigmwc_admin_notice_woocommerce_required' );
-
-/**
- * Main plugin class.
- */
-if ( ! class_exists( 'CIGMWC_GM_Image_Field' ) && cigmwc_is_wc_active() ) {
-
-    class CIGMWC_GM_Image_Field {
-
-        const META_ID = '_gm_image_id';
-        const META_URL = '_gm_image_url';
-        const NONCE   = 'gm_image_nonce';
-
-        public function __construct() {
-
-            if ( is_admin() ) {
-                add_action( 'add_meta_boxes', array( $this, 'add_metabox' ) );
-                add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
-
-                add_action( 'woocommerce_process_product_meta', array( $this, 'save_wc' ), 10, 1 );
-                add_action( 'save_post_product', array( $this, 'save_wp' ), 10, 2 );
-
-                add_filter(
-                    'woocommerce_product_export_product_default_columns',
-                    array( $this, 'export_add_column' )
-                );
-                add_filter(
-                    'woocommerce_product_export_product_column_cigmwc_clean_image',
-                    array( $this, 'export_column_content' ),
-                    10,
-                    2
-                );
-            }
-
-            add_action( 'init', array( $this, 'register_meta_for_rest' ) );
+    public function enqueue($hook) {
+        if ( $hook !== 'post.php' && $hook !== 'post-new.php' ) return;
+        if ( function_exists('get_current_screen') ) {
+            $screen = get_current_screen();
+            if ( empty($screen) || $screen->id !== 'product' ) return;
         }
+        wp_enqueue_media();
+        wp_register_script('clean-image-for-google-merchant-wc-inline', '', [], false, true);
+        wp_enqueue_script('clean-image-for-google-merchant-wc-inline');
+        wp_add_inline_script('clean-image-for-google-merchant-wc-inline', $this->inline_js());
+        wp_register_style('clean-image-for-google-merchant-wc-inline-style', '');
+        wp_enqueue_style('clean-image-for-google-merchant-wc-inline-style');
+        wp_add_inline_style('clean-image-for-google-merchant-wc-inline-style', $this->inline_css());
+    }
 
-        public function add_metabox() {
-            add_meta_box(
-                'cigmwc-gm-image-field',
-                esc_html__( 'Google Merchant – Clean Image', 'clean-image-for-google-merchant-wc' ),
-                array( $this, 'metabox_html' ),
-                'product',
-                'side',
-                'default'
-            );
-        }
+    public function add_metabox() {
+        add_meta_box(
+            'wc_gm_image',
+            __('Google Merchant – Clean Image', 'clean-image-for-google-merchant-wc'),
+            [ $this, 'metabox_html' ],
+            'product',
+            'side',
+            'default'
+        );
+    }
 
-        public function metabox_html( $post ) {
-
-            $meta_id_key  = apply_filters( 'cigmwc_meta_id_key', self::META_ID );
-            $meta_url_key = apply_filters( 'cigmwc_meta_url_key', self::META_URL );
-
-            $img_id  = (int) get_post_meta( $post->ID, $meta_id_key, true );
-            $img_url = get_post_meta( $post->ID, $meta_url_key, true );
-
-            wp_nonce_field( self::NONCE, self::NONCE );
-            ?>
-            <div id="cigmwc-gm-image-field">
-                <p class="cigmwc-thumb">
-                    <?php
-                    if ( $img_id ) {
-                        echo wp_get_attachment_image( $img_id, array( 120, 120 ) );
-                    }
-                    ?>
-                </p>
-
-                <input type="hidden" id="cigmwc_image_id" name="cigmwc_image_id" value="<?php echo esc_attr( $img_id ); ?>" />
-
-                <p>
-                    <label for="cigmwc_image_url">
-                        <?php esc_html_e( 'Clean image URL for Google Merchant', 'clean-image-for-google-merchant-wc' ); ?>
-                    </label>
-                    <input type="text"
-                           class="widefat"
-                           id="cigmwc_image_url"
-                           name="cigmwc_image_url"
-                           value="<?php echo esc_attr( $img_url ); ?>"
-                           placeholder="<?php esc_attr_e( 'Leave empty to use the product featured image as fallback.', 'clean-image-for-google-merchant-wc' ); ?>" />
-                </p>
-
-                <p>
-                    <button type="button" class="button" id="cigmwc_image_select">
-                        <?php esc_html_e( 'Select / Upload clean image', 'clean-image-for-google-merchant-wc' ); ?>
-                    </button>
-                    <button type="button" class="button" id="cigmwc_image_remove">
-                        <?php esc_html_e( 'Remove image', 'clean-image-for-google-merchant-wc' ); ?>
-                    </button>
-                </p>
-
-                <p class="description">
-                    <?php esc_html_e(
-                        'Use this image as a clean product picture for Google Shopping and other feeds, without logos or promotional text.',
-                        'clean-image-for-google-merchant-wc'
-                    ); ?>
-                </p>
+    public function metabox_html($post) {
+        $img_id  = get_post_meta($post->ID, self::META_ID, true);
+        $img_url = get_post_meta($post->ID, self::META_URL, true);
+        wp_nonce_field(self::NONCE, self::NONCE);
+        ?>
+        <div id="gm-image-field">
+            <div class="gm-thumb">
+                <?php if ( $img_id ) : echo wp_get_attachment_image( $img_id, array(120,120) ); endif; ?>
             </div>
-            <?php
-        }
-
-        /**
-         * Enqueue admin script and styles.
-         *
-         * @param string $hook
-         */
-        public function enqueue( $hook ) {
-
-            if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) ) {
-                return;
-            }
-
-            $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-            if ( ! $screen || 'product' !== $screen->id ) {
-                return;
-            }
-
-            wp_enqueue_media();
-
-            $version = '1.2.1';
-
-            wp_enqueue_script(
-                'cigmwc-admin',
-                plugins_url( 'assets/admin.js', __FILE__ ),
-                array( 'jquery', 'media-editor' ),
-                $version,
-                true
-            );
-
-            wp_enqueue_style(
-                'cigmwc-admin',
-                plugins_url( 'assets/admin.css', __FILE__ ),
-                array(),
-                $version
-            );
-        }
-
-        public function save_wc( $post_id ) {
-            $this->do_save( $post_id );
-        }
-
-        public function save_wp( $post_id, $post ) {
-
-            if ( 'product' !== $post->post_type ) {
-                return;
-            }
-
-            $this->do_save( $post_id );
-        }
-
-        protected function do_save( $post_id ) {
-
-            if ( ! isset( $_POST[ self::NONCE ] ) ) {
-                return;
-            }
-
-            $nonce = sanitize_text_field( wp_unslash( $_POST[ self::NONCE ] ) );
-            if ( ! wp_verify_nonce( $nonce, self::NONCE ) ) {
-                return;
-            }
-
-            if ( ! current_user_can( 'edit_post', $post_id ) ) {
-                return;
-            }
-
-            $meta_id_key  = apply_filters( 'cigmwc_meta_id_key', self::META_ID );
-            $meta_url_key = apply_filters( 'cigmwc_meta_url_key', self::META_URL );
-
-            $img_id  = isset( $_POST['cigmwc_image_id'] ) ? intval( $_POST['cigmwc_image_id'] ) : 0;
-            $img_url = isset( $_POST['cigmwc_image_url'] ) ? esc_url_raw( wp_unslash( $_POST['cigmwc_image_url'] ) ) : '';
-
-            if ( $img_id ) {
-                $derived_url = wp_get_attachment_url( $img_id );
-                if ( $derived_url ) {
-                    $img_url = $derived_url;
-                }
-            }
-
-            $enable_fallback = apply_filters( 'cigmwc_enable_featured_fallback', true, $post_id );
-            if ( $enable_fallback && empty( $img_url ) ) {
-                $thumb_id = get_post_thumbnail_id( $post_id );
-                if ( $thumb_id ) {
-                    $thumb_url = wp_get_attachment_url( $thumb_id );
-                    if ( $thumb_url ) {
-                        $img_id  = $thumb_id;
-                        $img_url = $thumb_url;
-                    }
-                }
-            }
-
-            $img_url = apply_filters( 'cigmwc_final_url', $img_url, $post_id, $img_id );
-
-            if ( $img_id ) {
-                update_post_meta( $post_id, $meta_id_key, $img_id );
-            } else {
-                delete_post_meta( $post_id, $meta_id_key );
-            }
-
-            if ( $img_url ) {
-                update_post_meta( $post_id, $meta_url_key, $img_url );
-            } else {
-                delete_post_meta( $post_id, $meta_url_key );
-            }
-
-            do_action( 'cigmwc_after_save', $post_id, $img_id, $img_url );
-        }
-
-        public function register_meta_for_rest() {
-
-            $meta_id_key  = apply_filters( 'cigmwc_meta_id_key', self::META_ID );
-            $meta_url_key = apply_filters( 'cigmwc_meta_url_key', self::META_URL );
-
-            $auth_callback = function() {
-                return apply_filters(
-                    'cigmwc_rest_can_read',
-                    current_user_can( 'edit_posts' )
-                );
-            };
-
-            register_post_meta(
-                'product',
-                $meta_url_key,
-                array(
-                    'type'              => 'string',
-                    'single'            => true,
-                    'show_in_rest'      => true,
-                    'sanitize_callback' => 'esc_url_raw',
-                    'auth_callback'     => $auth_callback,
-                )
-            );
-
-            register_post_meta(
-                'product',
-                $meta_id_key,
-                array(
-                    'type'         => 'integer',
-                    'single'       => true,
-                    'show_in_rest' => true,
-                    'auth_callback'=> $auth_callback,
-                )
-            );
-        }
-
-        public function export_add_column( $columns ) {
-            $columns['cigmwc_clean_image'] = __( 'Clean image URL (Google Merchant)', 'clean-image-for-google-merchant-wc' );
-            return $columns;
-        }
-
-        public function export_column_content( $value, $product ) {
-
-            $meta_url_key = apply_filters( 'cigmwc_meta_url_key', self::META_URL );
-            $post_id      = $product instanceof WC_Product ? $product->get_id() : 0;
-
-            if ( ! $post_id ) {
-                return '';
-            }
-
-            $url = get_post_meta( $post_id, $meta_url_key, true );
-            return $url ? $url : '';
-        }
+            <input type="hidden" id="gm_image_id" name="gm_image_id" value="<?php echo esc_attr($img_id); ?>" />
+            <input type="url" class="widefat" id="gm_image_url" name="gm_image_url" value="<?php echo esc_attr($img_url); ?>" placeholder="<?php esc_attr_e('Image URL (automatically filled)', 'clean-image-for-google-merchant-wc'); ?>" />
+            <p>
+                <button type="button" class="button" id="gm_image_select"><?php esc_html_e('Select / Upload image', 'clean-image-for-google-merchant-wc'); ?></button>
+                <button type="button" class="button" id="gm_image_remove"><?php esc_html_e('Remove', 'clean-image-for-google-merchant-wc'); ?></button>
+            </p>
+            <small><?php esc_html_e('WP All Export: export the meta key "_gm_image_url" as image_link.', 'clean-image-for-google-merchant-wc'); ?></small>
+        </div>
+        <?php
     }
 
-    new CIGMWC_GM_Image_Field();
+    public function save_wc($post_id) { $this->do_save($post_id); }
+    public function save_wp($post_id, $post) { if ( $post->post_type === 'product' ) $this->do_save($post_id); }
+
+    private function do_save($post_id) {
+        if ( ! isset($_POST[self::NONCE]) || ! wp_verify_nonce($_POST[self::NONCE], self::NONCE) ) return;
+        if ( ! current_user_can('edit_post', $post_id) ) return;
+
+        $img_id  = isset($_POST['gm_image_id'])  ? intval($_POST['gm_image_id']) : 0;
+        $img_url = isset($_POST['gm_image_url']) ? esc_url_raw($_POST['gm_image_url']) : '';
+
+        // Se è stato scelto un ID, deriviamo l'URL
+        if ( $img_id ) {
+            $derived_url = wp_get_attachment_url( $img_id );
+            if ( $derived_url ) $img_url = $derived_url;
+        }
+
+        // FALLBACK: se URL ancora vuoto, usa Featured Image (full)
+        if ( empty($img_url) ) {
+            $thumb_id = get_post_thumbnail_id( $post_id );
+            if ( $thumb_id ) {
+                $fallback_url = wp_get_attachment_image_url( $thumb_id, 'full' );
+                if ( $fallback_url ) {
+                    $img_id  = $thumb_id;
+                    $img_url = $fallback_url;
+                }
+            }
+        }
+
+        // Salva / pulisci meta
+        if ( $img_id ) update_post_meta($post_id, self::META_ID, $img_id);
+        else delete_post_meta($post_id, self::META_ID);
+
+        if ( $img_url ) update_post_meta($post_id, self::META_URL, $img_url);
+        else delete_post_meta($post_id, self::META_URL);
+    }
+
+    private function inline_js() {
+        return <<<JS
+jQuery(function($){
+  var frame;
+  $(document).on('click', '#gm_image_select', function(e){
+    e.preventDefault();
+    if (frame) { frame.open(); return; }
+    frame = wp.media({
+      title: 'Seleziona immagine Google Merchant',
+      button: { text: 'Usa questa immagine' },
+      multiple: false
+    });
+    frame.on('select', function(){
+      var attachment = frame.state().get('selection').first().toJSON();
+      $('#gm_image_id').val(attachment.id);
+      $('#gm_image_url').val(attachment.url);
+      var thumb = (attachment.sizes && attachment.sizes.thumbnail) ? attachment.sizes.thumbnail.url : attachment.url;
+      $('#gm-image-field .gm-thumb').html('<img src="'+thumb+'" style="max-width:120px;height:auto;border-radius:6px;" />');
+    });
+    frame.open();
+  });
+
+  $(document).on('click', '#gm_image_remove', function(e){
+    e.preventDefault();
+    $('#gm_image_id').val('');
+    $('#gm_image_url').val('');
+    $('#gm-image-field .gm-thumb').empty();
+  });
+});
+JS;
+    }
+
+    private function inline_css() {
+        return <<<CSS
+#gm-image-field .gm-thumb{margin-bottom:8px;min-height:10px}
+CSS;
+    }
 }
+
+new WC_GM_Image_Field_112_Fallback();
