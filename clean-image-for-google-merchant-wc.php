@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Clean Image for Google Merchant (WC)
  * Description:       Advanced product image management for Google Merchant and multi-channel feeds, with AI background removal (OpenAI), per-channel default images, bulk editor and CSV export.
- * Version:           1.2.3
+ * Version:           1.3
  * Author:            Davide Puzzo
  * Author URI:        https://www.e-service-online.com
  * Text Domain:       clean-image-for-google-merchant-wc
@@ -41,44 +41,6 @@ if ( !function_exists( 'wmcaim_fs' ) ) {
     wmcaim_fs();
     // Signal that SDK was initiated.
     do_action( 'wmcaim_fs_loaded' );
-// Show upsell notice only to free users.
-add_action( 'admin_notices', 'wmcaim_show_pro_upsell_notice' );
-
-function wmcaim_show_pro_upsell_notice() {
-
-    if (!function_exists('wmcaim_fs')) {
-        return;
-    }
-
-    // Do not show to paying users
-    if (!wmcaim_fs()->is_not_paying()) {
-        return;
-    }
-
-    $upgrade_url = wmcaim_fs()->get_upgrade_url();
-    ?>
-
-    <div class="notice notice-info is-dismissible">
-        <p>
-            <strong>Boost your product images for all marketing channels!</strong><br>
-            Unlock <strong>WC Multi-Channel AI Image Manager PRO</strong> to get:
-        </p>
-        <ul style="margin-left:20px;list-style:disc;">
-            <li>AI Background Removal</li>
-            <li>Automatic clean images for Google, Facebook, Pinterest, TikTok</li>
-            <li>Bulk Image Editor + CSV Export</li>
-            <li>Default fallback images per channel</li>
-        </ul>
-        <p>
-            <a href="<?php echo esc_url($upgrade_url); ?>" class="button button-primary">
-                Upgrade to Pro →
-            </a>
-        </p>
-    </div>
-
-    <?php
-}
-
 }
 class WC_Multichannel_AI_Image_Manager {
     const OPTION_API_KEY = 'wcmai_openai_api_key';
