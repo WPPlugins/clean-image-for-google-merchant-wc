@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Clean Image for Google Merchant (WC)
  * Description:       Advanced product image management for Google Merchant and multi-channel feeds, with AI background removal (OpenAI), per-channel default images, bulk editor and CSV export.
- * Version:           1.3
+ * Version:           1.3.1
  * Author:            Davide Puzzo
  * Author URI:        https://www.e-service-online.com
  * Text Domain:       clean-image-for-google-merchant-wc
@@ -39,8 +39,68 @@ if ( !function_exists( 'wmcaim_fs' ) ) {
 
     // Init Freemius.
     wmcaim_fs();
-    // Signal that SDK was initiated.
-    do_action( 'wmcaim_fs_loaded' );
+	// Signal that SDK was initiated.
+	do_action( 'wmcaim_fs_loaded' );
+
+}
+
+/**
+ * PRO upsell banner (shown only on the FREE version).
+ *
+ * NOTE: This must be outside the Freemius init wrapper, otherwise the notice
+ * may not be hooked when a premium add-on loads first.
+ */
+if ( is_admin() ) {
+	add_action( 'admin_notices', 'wmcaim_show_pro_upsell_notice' );
+}
+
+if ( ! function_exists( 'wmcaim_show_pro_upsell_notice' ) ) {
+	function wmcaim_show_pro_upsell_notice() {
+		if ( ! function_exists( 'wmcaim_fs' ) ) {
+			return;
+		}
+
+		// If the customer can use premium code (or is paying), don't show upsell.
+		try {
+			if ( method_exists( wmcaim_fs(), 'can_use_premium_code' ) && wmcaim_fs()->can_use_premium_code() ) {
+				return;
+			}
+		} catch ( Exception $e ) {
+			// Fail silently.
+		}
+
+		if ( method_exists( wmcaim_fs(), 'is_not_paying' ) && ! wmcaim_fs()->is_not_paying() ) {
+			return;
+		}
+
+		$upgrade_url = '';
+		if ( method_exists( wmcaim_fs(), 'get_upgrade_url' ) ) {
+			$upgrade_url = (string) wmcaim_fs()->get_upgrade_url();
+		}
+		if ( empty( $upgrade_url ) ) {
+			// Fallback (direct checkout).
+			$upgrade_url = 'https://checkout.freemius.com/plugin/22267/plan/37252/';
+		}
+		?>
+		<div class="notice notice-info is-dismissible">
+			<p>
+				<strong>Boost your product images for all marketing channels!</strong><br>
+				Unlock <strong>WC Multi-Channel AI Image Manager PRO</strong> to get:
+			</p>
+			<ul style="margin-left:20px;list-style:disc;">
+				<li>AI Background Removal</li>
+				<li>Automatic clean images for Google, Facebook, Pinterest, TikTok</li>
+				<li>Bulk Image Editor + CSV Export</li>
+				<li>Default fallback images per channel</li>
+			</ul>
+			<p>
+				<a href="<?php echo esc_url( $upgrade_url ); ?>" class="button button-primary" target="_blank" rel="noopener noreferrer">
+					Upgrade to Pro →
+				</a>
+			</p>
+		</div>
+		<?php
+	}
 }
 class WC_Multichannel_AI_Image_Manager {
     const OPTION_API_KEY = 'wcmai_openai_api_key';
