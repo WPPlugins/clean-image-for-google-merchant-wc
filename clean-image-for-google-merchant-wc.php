@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Clean Image for Google Merchant (WC)
  * Description:       Advanced product image management for Google Merchant and multi-channel feeds, with AI background removal (OpenAI), per-channel default images, bulk editor and CSV export.
- * Version:           1.3.1
+ * Version:           1.3.2
  * Author:            Davide Puzzo
  * Author URI:        https://www.e-service-online.com
  * Text Domain:       clean-image-for-google-merchant-wc
