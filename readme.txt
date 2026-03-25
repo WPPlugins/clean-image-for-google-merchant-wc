@@ -227,6 +227,9 @@ Your usage depends on:
 This makes AI background removal a cost-effective solution even for large catalogs.
 
 == Changelog ==
+= 1.3.3 =
+* Stable Version compatible with the latest version of WordPress and WooCommerce
+
 = 1.3.2 =
 * Stable Version
 
