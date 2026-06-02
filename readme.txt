@@ -2,9 +2,9 @@
 Contributors: merchantpure
 Tags: woocommerce, google merchant, feed image, product image, ai
 Requires at least: 5.0
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.3.3
+Stable tag: 1.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -227,6 +227,9 @@ Your usage depends on:
 This makes AI background removal a cost-effective solution even for large catalogs.
 
 == Changelog ==
+= 1.3.4 =
+* Stable Version compatible with the latest version of WordPress (7.0)and WooCommerce (10.8)
+
 = 1.3.3 =
 * Stable Version compatible with the latest version of WordPress and WooCommerce
 
