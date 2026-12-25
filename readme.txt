@@ -4,7 +4,7 @@ Tags: woocommerce, google merchant, product image, feed image
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,6 +24,10 @@ Keep your promotional storefront photos. Assign separate Google Merchant images 
 * Keep existing _gm_image_url metadata.
 * English and Italian interface and illustrated guide.
 * No paid license, account or AI key required.
+
+= FREE video tutorial =
+
+https://youtu.be/eFtYuqwIG3M
 
 = PRO — let AI prepare your feed images =
 
@@ -46,6 +50,10 @@ AI aims to preserve packaging, labels and product details; check results for err
 * **AI review queue:** compare source and draft, inspect provenance indicators, approve or reject. Originals are preserved.
 
 Download FREE today. Upgrade for AI and multi-channel management.
+
+= PRO video tutorial =
+
+https://youtu.be/j7zImnld8FE
 
 **[Explore Clean Image Pro — view current pricing and license options](https://checkout.freemius.com/plugin/22267/plan/37252/)**
 
@@ -106,7 +114,7 @@ No. It changes the feed assignment to fallback and leaves the attachment intact.
 
 = Can I use my existing feed exporter? =
 
-Yes, if it supports custom fields or PHP functions. Use the mapping above and verify the feed.
+The guide illustrates Product Feed PRO, Product Feed Manager (RexTheme), WP Feed Manager, ELEX Google Shopping Basic (simple products) and WP All Export with the WooCommerce Product Export Add-On (CSV). Detection alone does not guarantee mapping support. Test empty values and variations before using a live feed.
 
 = Does it submit products to Google Merchant Center? =
 
@@ -169,8 +177,13 @@ Use the [official Pro checkout](https://checkout.freemius.com/plugin/22267/plan/
 5. PRO — Bulk image editor with channel selection and actions (demo).
 6. PRO — AI queue, source and draft previews (synthetic test images).
 7. PRO — Channel defaults and optional AI configuration; API key hidden.
+8. FREE — Feed reminder after saving a dedicated image, with the image_link field highlighted in Product Feed PRO.
 
 == Changelog ==
+
+= 2.0.2 =
+* Show a dismissible feed reminder when the dedicated Merchant image URL changes.
+* Explain how to check image_link, variation URLs and product-image fallback in English and Italian.
 
 = 2.0.1 =
 * Adds a bilingual PRO upgrade panel in the Clean Image dashboard and a WordPress dashboard-only notice with permanent per-user dismissal.

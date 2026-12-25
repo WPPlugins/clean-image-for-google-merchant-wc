@@ -12,6 +12,12 @@ class WCMAI_Admin {
     const META_GM_IMAGE = WCMAI_Images::META_GM_IMAGE;
 
     public function __construct() {
+        add_filter( 'removable_query_args', static function ( $args ) {
+            $args[] = 'wcmai_saved';
+            return $args;
+        } );
+        add_action( 'admin_notices', array( $this, 'feed_notice' ) );
+        add_action( 'wp_ajax_wcmai_feed_notice', array( $this, 'variation_notice' ) );
         add_action( 'admin_notices', array( $this, 'pro_notice' ) );
         add_filter( 'plugin_action_links_' . plugin_basename( WCMAI_FILE ), array( $this, 'pro_action_link' ), 999 );
         add_action( 'admin_post_wcmai_dismiss_pro', array( $this, 'dismiss_pro' ) );
@@ -149,9 +155,121 @@ class WCMAI_Admin {
             if ( ! is_array( $field ) || ! is_string($field['operation'] ?? null) ) { continue; }
             $op = sanitize_key( $field['operation'] );
             if ( 'reset' === $op ) { $class::reset($id,$key); }
-            elseif ( 'select' === $op && is_scalar($field['id'] ?? null) ) { $class::assign($id,$key,absint($field['id'])); }
+            elseif ( 'select' === $op && is_scalar($field['id'] ?? null) ) {
+                $before = get_post_meta( $id, '_gm_image_url', true );
+                $saved = $class::assign( $id, $key, absint( $field['id'] ) );
+                $after = get_post_meta( $id, '_gm_image_url', true );
+                if ( 'gm' === $key && ! is_wp_error( $saved ) && $after && $before !== $after && $after === $saved['url'] ) {
+                    $parent = 'product_variation' === get_post_type( $id ) ? wp_get_post_parent_id( $id ) : $id;
+                    $ajax = wp_doing_ajax();
+                    set_transient( $this->notice_key( $parent, $ajax ), 1, 60 );
+                    if ( ! $ajax ) {
+                        add_filter( 'redirect_post_location', static function ( $location ) {
+                            return add_query_arg( 'wcmai_saved', '1', $location );
+                        } );
+                    }
+                }
+            }
         }
     }
+    private function notice_key( $id, $ajax ) {
+        return 'wcmai_feed_' . get_current_user_id() . '_' . absint( $id ) . '_' . (int) $ajax;
+    }
+
+    public function variation_notice() {
+        check_ajax_referer( 'wcmai_ai_nonce', 'nonce' );
+        $id = isset( $_POST['product'] ) ? absint( $_POST['product'] ) : 0;
+        ob_start();
+        $this->render_saved_notice( $id, true );
+        wp_send_json_success( ob_get_clean() );
+    }
+
+    public function feed_notice() {
+        global $post, $pagenow;
+        if ( 'post.php' === $pagenow && $post instanceof WP_Post && isset( $_GET['wcmai_saved'] ) ) {
+            $this->render_saved_notice( $post->ID, false );
+        }
+    }
+
+    private function render_saved_notice( $id, $ajax ) {
+        $key = $this->notice_key( $id, $ajax );
+        if ( ! WCMAI_Images::can_edit( $id ) || ! get_transient( $key ) || ! delete_transient( $key ) ) {
+            return;
+        }
+        $plugins = array(
+            'webappick-product-feed-for-woocommerce/woo-feed.php' => 'CTX Feed',
+            'woo-product-feed-pro/woocommerce-sea.php' => 'Product Feed PRO',
+            'wp-all-export/wp-all-export.php' => 'WP All Export',
+            'google-listings-and-ads/google-listings-and-ads.php' => 'Google for WooCommerce',
+            'best-woocommerce-feed/rex-product-feed.php' => 'Product Feed Manager (RexTheme)',
+            'wp-product-feed-manager/wp-product-feed-manager.php' => 'WP Feed Manager',
+            'elex-woocommerce-google-product-feed-plugin-basic/elex-product-feed-basic.php' => 'ELEX Google Shopping Basic',
+            'product-feed-manager-for-woocommerce/enhanced-ecommerce-google-analytics.php' => 'Conversios',
+        );
+        $active = array_filter( $plugins, 'is_plugin_active', ARRAY_FILTER_USE_KEY );
+        ?>
+        <div class="notice notice-success is-dismissible wcmai-feed-notice" role="status">
+            <p><strong><?php echo esc_html( wcmai_t( 'Merchant image saved.', 'Immagine Merchant salvata.' ) ); ?></strong>
+            <?php if ( $active ) { echo esc_html( wcmai_t( 'Detected plugins: ', 'Plugin rilevati: ' ) . implode( ', ', $active ) ); } ?></p>
+            <p><?php echo esc_html( wcmai_t( 'Saving does not update your feed. If your exporter supports custom fields, map this key to image_link and keep the product image when empty.', 'Il salvataggio non aggiorna il feed. Se il tuo esportatore supporta i campi personalizzati, associa questa chiave a image_link e mantieni l’immagine prodotto quando il campo è vuoto.' ) ); ?>
+            <label><?php echo esc_html( wcmai_t( 'Copy field name', 'Copia nome campo' ) ); ?>
+            <input readonly type="text" value="_gm_image_url" size="16" dir="ltr"></label></p>
+            <?php if ( array_diff_key( $active, $this->feed_examples() ) ) : ?>
+            <p><?php echo esc_html( wcmai_t( 'For detected plugins without steps below, custom image mapping has not been verified.', 'Per i plugin rilevati senza istruzioni qui sotto la mappatura personalizzata non è verificata.' ) ); ?></p>
+            <?php endif; ?>
+            <?php foreach ( $this->feed_examples() as $plugin => $example ) :
+                if ( isset( $active[ $plugin ] ) ) { $this->feed_example( $example ); }
+            endforeach; ?>
+            <p><?php echo esc_html( wcmai_t( 'Regenerate the feed and check the exported URL before submitting.', 'Rigenera il feed e controlla l’URL esportato prima dell’invio.' ) ); ?>
+            <?php if ( current_user_can( 'manage_woocommerce' ) && function_exists( 'get_plugin_page_hook' ) && get_plugin_page_hook( 'wcmai-guide', 'wcmai-dashboard' ) ) : ?>
+            <a href="<?php echo esc_url( $this->page_url( 'wcmai-guide' ) . '#feed' ); ?>"><?php echo esc_html( wcmai_t( 'Check your feed', 'Verifica il feed' ) ); ?></a>
+            </p>
+            <?php else : ?>
+            </p>
+            <details><summary><?php echo esc_html( wcmai_t( 'Check your feed', 'Verifica il feed' ) ); ?></summary>
+                <?php $wcmai_feed_only = true; include __DIR__ . '/guide.php'; ?>
+            </details>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    private function feed_examples() {
+        return array(
+            'wp-product-feed-manager/wp-product-feed-manager.php' => array(
+                'WP Feed Manager', 'wppfm',
+                wcmai_t( 'In Feed Manager → Settings → Third party attributes, append _gm_image_url to the comma-separated list without removing existing entries. Leave the field, then open Feed Editor → Google Merchant Centre. Next to image_link click edit beside Featured Image. Choose _gm_image_url, then Save & Generate Feed → View Feed.', 'In Feed Manager → Settings → Third party attributes aggiungi _gm_image_url alla lista separata da virgole senza eliminare le altre voci. Esci dal campo e apri Feed Editor → Google Merchant Centre. Sulla riga image_link fai clic su edit accanto a Featured Image. Scegli _gm_image_url, poi Save & Generate Feed → View Feed.' ),
+            ),
+            'elex-woocommerce-google-product-feed-plugin-basic/elex-product-feed-basic.php' => array(
+                'ELEX Google Shopping Basic', 'elex',
+                wcmai_t( 'For simple products, open Create Feed, select XML and map the category. Under Map Attributes → Main image link choose _gm_image_url. Select Save & Continue → Generate Feed → View Feed. Verify the item is present. Variation export was marked Premium in the tested edition.', 'Per prodotti semplici apri Create Feed, scegli XML e associa la categoria. In Map Attributes → Main image link scegli _gm_image_url. Seleziona Save & Continue → Generate Feed → View Feed. Verifica la presenza del prodotto. Nella versione provata le varianti richiedono Premium.' ),
+            ),
+            'best-woocommerce-feed/rex-product-feed.php' => array(
+                'Product Feed Manager (RexTheme)', 'rex',
+                wcmai_t( 'Choose Google Shopping. In Required Attributes find Main Image [image_link]. Set Attribute Type to Attribute and select Gm image url under Assigned Values. Check g:image_link in the generated XML.', 'Scegli Google Shopping. In Required Attributes cerca Main Image [image_link]. Imposta Attribute Type su Attribute e seleziona Gm image url in Assigned Values. Controlla g:image_link nel file XML generato.' ),
+            ),
+            'wp-all-export/wp-all-export.php' => array(
+                'WP All Export', 'wpa',
+                wcmai_t( 'With the WooCommerce Product Export Add-On active, open All Export → New Export → WooCommerce Products → Customize Export File. For a CSV export, drag Custom Fields → _gm_image_url into the columns. Click the new column, set Column name to image_link and save. Check Preview. This does not configure the Google Shopping template.', 'Con Product Export Add-On per WooCommerce attivo, apri All Export → New Export → WooCommerce Products → Customize Export File. Per il CSV trascina Custom Fields → _gm_image_url tra le colonne. Fai clic sulla nuova colonna, imposta Column name su image_link e salva. Controlla Preview. Questa operazione non configura il modello Google Shopping.' ),
+            ),
+            'woo-product-feed-pro/woocommerce-sea.php' => array(
+                'Product Feed PRO', 'adt',
+                wcmai_t( 'In the Google Shopping feed open Field Mapping. Find Main image URL (g:image_link). Open the Main image selector and choose Added Custom Attributes → Gm image url. Check the generated XML before using it.', 'Nel feed Google Shopping apri Field Mapping. Cerca Main image URL (g:image_link). Apri il selettore Main image e scegli Added Custom Attributes → Gm image url. Controlla il file XML generato prima di utilizzarlo.' ),
+            ),
+        );
+    }
+
+    private function feed_example( $example ) {
+        list( $name, $slug, $steps ) = $example;
+        ?>
+        <details class="wcmai-feed-example">
+            <summary><strong><?php echo esc_html( $name ); ?></strong> — <?php echo esc_html( wcmai_t( 'Steps and screenshot', 'Passaggi e schermata' ) ); ?></summary>
+            <p><?php echo esc_html( $steps ); ?></p>
+            <img loading="lazy" style="max-width:100%;height:auto" src="<?php echo esc_url( plugins_url( 'assets/guide/feed-' . $slug . '.png', WCMAI_FILE ) ); ?>" alt="<?php echo esc_attr( $name . ' — image_link / _gm_image_url' ); ?>">
+        </details>
+        <?php
+    }
+
     public function save_product_meta( $id ) {
         if ( wp_is_post_revision( $id ) || wp_is_post_autosave( $id ) || ! WCMAI_Images::can_edit($id) ) { return; }
         $nonce = isset($_POST['wcmai_meta_nonce']) && is_string($_POST['wcmai_meta_nonce']) ? sanitize_text_field(wp_unslash($_POST['wcmai_meta_nonce'])) : '';
@@ -177,7 +295,7 @@ class WCMAI_Admin {
         if ( ! in_array($hook,array('post.php','post-new.php'),true) && false === strpos($screen->id,'wcmai-') ) { return; }
         wp_enqueue_media();
         wp_enqueue_style('wcmai-admin',plugins_url('assets/admin.css',WCMAI_FILE),array(),WCMAI_VERSION);
-        wp_enqueue_script('wcmai-admin',plugins_url('assets/js/wcmai-admin.js',WCMAI_FILE),array('jquery'),WCMAI_VERSION,true);
+        wp_enqueue_script('wcmai-admin',plugins_url('assets/js/wcmai-admin.js',WCMAI_FILE),array('jquery','wp-i18n'),WCMAI_VERSION,true);
         wp_localize_script('wcmai-admin','WCMai',array(
             'select'=>wcmai_t('Select image','Seleziona immagine'),
             'use'=>wcmai_t('Use this image','Usa questa immagine'),
